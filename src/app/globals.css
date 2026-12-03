@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+:root {
+  --page: #f4f6f1; --card: #ffffff; --soft: #e6efe2; --ink: #17211a; --muted: #5c6a60;
+  --line: #dbe2d8; --brand: #1f6b3f; --on-brand: #ffffff; --warn: #b4461b;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #101511; --card: #19201b; --soft: #223026; --ink: #e8efe9; --muted: #9daca1;
+    --line: #2d3930; --brand: #6fcf94; --on-brand: #0c1a11; --warn: #f09a6b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #101511; --card: #19201b; --soft: #223026; --ink: #e8efe9; --muted: #9daca1;
+  --line: #2d3930; --brand: #6fcf94; --on-brand: #0c1a11; --warn: #f09a6b;
+  color-scheme: dark;
+}
+@theme inline {
+  --color-page: var(--page); --color-card: var(--card); --color-soft: var(--soft); --color-ink: var(--ink);
+  --color-muted: var(--muted); --color-line: var(--line); --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand); --color-warn: var(--warn);
+}
+body { background: var(--page); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
