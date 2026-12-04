@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState, type Key, type ReactNode } from "react";
-import { Empty, cx } from "./ui";
+import { Empty, Spinner, cx } from "./ui";
 
 type Props<T> = {
   label: string;
@@ -15,9 +15,14 @@ type Props<T> = {
   isSelected?: (item: T) => boolean;
   emptyText?: string;
   emptyAction?: ReactNode;
+  /** Đang gọi API tìm kiếm. */
+  loading?: boolean;
+  /** Còn kết quả ngoài danh sách đang hiện (đã cắt bớt). */
+  more?: boolean;
+  error?: string;
 };
 
-export default function SearchSelect<T>({ label, placeholder, query, onQuery, items, getKey, renderItem, onPick, isDisabled, isSelected, emptyText = "Không có kết quả.", emptyAction }: Props<T>) {
+export default function SearchSelect<T>({ label, placeholder, query, onQuery, items, getKey, renderItem, onPick, isDisabled, isSelected, emptyText = "Không có kết quả.", emptyAction, loading, more, error }: Props<T>) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -42,7 +47,10 @@ export default function SearchSelect<T>({ label, placeholder, query, onQuery, it
       {open && (
         <div className="absolute inset-x-0 top-full z-10 mt-1 space-y-2 rounded-xl border border-line bg-card p-2 shadow-lg">
           <input type="search" autoFocus aria-label={placeholder} placeholder={placeholder} value={query} onChange={(e) => onQuery(e.target.value)} className="min-h-11 w-full rounded-xl border border-line bg-page px-3 text-base text-ink placeholder:text-muted" />
-          {items.length ? (
+          {loading && <p role="status" className="flex items-center gap-2 px-1 text-sm text-muted"><Spinner className="size-4 text-brand" />Đang tìm…</p>}
+          {error && <p role="alert" className="px-1 text-sm text-warn">{error}</p>}
+          {loading && !items.length ? null : items.length ? (
+            <>
             <div id={listId} role="listbox" aria-label={label} className="max-h-72 divide-y divide-line overflow-y-auto">
               {items.map((item) => {
                 const disabled = isDisabled?.(item) ?? false;
@@ -54,6 +62,8 @@ export default function SearchSelect<T>({ label, placeholder, query, onQuery, it
                 );
               })}
             </div>
+            {more && <p className="px-1 text-xs text-muted">Chỉ hiện {items.length} kết quả đầu. Gõ thêm để tìm chính xác hơn.</p>}
+            </>
           ) : (
             <>
               <Empty>{emptyText}</Empty>

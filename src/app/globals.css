@@ -26,3 +26,14 @@ body { background: var(--page); color: var(--ink); font-family: system-ui, -appl
 button { cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* In hóa đơn: chỉ in phần .print-root, nền trắng chữ đen. */
+.print-root { display: none; }
+@media print {
+  body > *:not(.print-root) { display: none !important; }
+  .print-root {
+    display: block; padding: 8mm; background: #fff; color: #000;
+    --ink: #000; --muted: #444; --line: #bbb; --card: #fff; --page: #fff; --warn: #000; --brand: #000;
+  }
+  body { background: #fff; }
+}

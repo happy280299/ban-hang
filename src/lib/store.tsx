@@ -1,13 +1,19 @@
 "use client";
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Field, Loading, Spinner } from "@/components/ui";
 import { localActions, type Actions } from "./actions";
-import { load, remoteActions, supabase } from "./remote";
-import { seed } from "./seed";
-import type { Data } from "./types";
+import { demoApi, type Api } from "./api";
+import { emptySettings, load, remoteApi, supabase, trackedActions } from "./remote";
+import { seed, upgrade } from "./seed";
+import type { Catalog, Data, Part } from "./types";
 
 type Store = {
-  data: Data;
+  /** Danh mục luôn có sẵn: sản phẩm, nhà cung cấp, cài đặt. Khách, đơn... thì hỏi qua `api`. */
+  data: Catalog;
+  /** Truy vấn theo trang (khách, đơn, phiếu nhập...). */
+  api: Api;
+  /** Tăng sau mỗi lần lưu / tải lại: các truy vấn dựa vào số này để tự hỏi lại. */
+  version: number;
   demo: boolean;
   /** Chữ hiện trên màn hình chờ khi đang gọi API; rỗng là không bận. */
   busy: string;
@@ -20,60 +26,62 @@ type Store = {
 };
 const Ctx = createContext<Store | null>(null);
 const KEY = "kho-nha-v1";
-const empty: Data = { products: [], receipts: [], customers: [], orders: [], payments: [] };
+const emptyCatalog: Catalog = { products: [], suppliers: [], settings: emptySettings };
 const message = (e: unknown) => (e instanceof Error ? e.message : "Có lỗi xảy ra.");
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const demo = !supabase;
-  const [data, setData] = useState<Data>(demo ? seed : empty);
+  // Dữ liệu giả: toàn bộ dữ liệu nằm trong trình duyệt. Supabase: chỉ giữ danh mục.
+  const [local, setLocal] = useState<Data>(seed);
+  const [catalog, setCatalog] = useState<Catalog>(emptyCatalog);
+  const [version, setVersion] = useState(0);
   const [ready, setReady] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
+  const current = useRef(local);
+  current.current = local;
+  const api = useMemo(() => (demo ? demoApi(() => current.current) : remoteApi), [demo]);
+  const bump = () => setVersion((v) => v + 1);
 
   // Dữ liệu giả: đọc và lưu trong trình duyệt.
   useEffect(() => {
     if (!demo) return;
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) setData(JSON.parse(raw));
+      if (raw) setLocal(upgrade(JSON.parse(raw)));
     } catch {}
     setReady(true);
   }, [demo]);
   useEffect(() => {
     if (!demo || !ready) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(data));
+      localStorage.setItem(KEY, JSON.stringify(local));
     } catch {}
-  }, [demo, data, ready]);
+  }, [demo, local, ready]);
 
-  // Supabase: theo dõi đăng nhập rồi tải dữ liệu.
+  // Supabase: theo dõi đăng nhập rồi tải danh mục.
   useEffect(() => {
     if (!supabase) return;
     const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
       setUserId(session?.user.id ?? null);
-      if (!session) { setData(empty); setReady(true); }
+      if (!session) { setCatalog(emptyCatalog); setReady(true); }
     });
     return () => sub.subscription.unsubscribe();
   }, []);
-  const refresh = async () => {
-    try {
-      setData(await load());
-      setError("");
-    } catch (e) {
-      setError(message(e));
-    }
-    setReady(true);
-  };
   useEffect(() => {
     if (!userId) return;
     setReady(false);
-    refresh();
+    load()
+      .then((c) => { setCatalog(c); setError(""); })
+      .catch((e) => setError(message(e)))
+      .finally(() => setReady(true));
+    // Quay lại tab: tải lại danh mục và hỏi lại các danh sách đang mở.
     const onFocus = () => {
       setSyncing(true);
-      load().then(setData).catch(() => {}).finally(() => setSyncing(false));
+      load().then(setCatalog).catch(() => {}).finally(() => { setSyncing(false); bump(); });
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
@@ -85,15 +93,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBusy(label);
     setError("");
     let ok = true;
+    const used = new Set<Part>();
+    const set = (d: Data) => { current.current = d; setLocal(d); };
     try {
-      await fn(demo ? localActions(setData) : remoteActions);
+      await fn(demo ? localActions(() => current.current, set) : trackedActions(used));
     } catch (e) {
       ok = false;
-      setError(`${message(e)} Kiểm tra lại danh sách trước khi lưu lần nữa.`);
+      setError(demo ? message(e) : `${message(e)} Kiểm tra lại danh sách trước khi lưu lần nữa.`);
     }
-    if (!demo) {
-      try { setData(await load()); } catch { setError((x) => x || "Không tải lại được dữ liệu. Hãy mở lại trang."); }
+    // Chỉ tải lại phần danh mục thao tác vừa làm thay đổi; các danh sách theo trang tự hỏi lại nhờ `version`.
+    if (!demo && used.size) {
+      try {
+        const part = await load([...used]);
+        setCatalog((c) => ({ ...c, ...part }));
+      } catch { setError((x) => x || "Không tải lại được dữ liệu. Hãy mở lại trang."); }
     }
+    bump();
     lock.current = false;
     setBusy("");
     return ok;
@@ -107,11 +122,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lock.current = false;
     setBusy("");
   };
+  const reset = () => { current.current = seed; setLocal(seed); bump(); };
 
+  const data: Catalog = demo ? { products: local.products, suppliers: local.suppliers, settings: local.settings } : catalog;
   if (!ready) return <Loading label="Đang tải dữ liệu…" />;
   if (!demo && !userId) return <Login />;
   return (
-    <Ctx.Provider value={{ data, demo, busy, syncing, error, run, reset: () => setData(seed), signOut }}>
+    <Ctx.Provider value={{ data, api, version, demo, busy, syncing, error, run, reset, signOut }}>
       {children}
     </Ctx.Provider>
   );

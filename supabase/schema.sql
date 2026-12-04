@@ -10,6 +10,7 @@ create table products (
   id uuid primary key default gen_random_uuid(),
   name text not null check (btrim(name) <> ''),
   sku text not null unique check (btrim(sku) <> '' and sku = upper(sku)),
+  unit text not null default 'kg' check (btrim(unit) <> ''),
   image text,
   price bigint not null check (price > 0),
   stock integer not null default 0 check (stock >= 0)
@@ -62,8 +63,8 @@ alter table payments enable row level security;
 
 revoke all on members, products, receipts, customers, orders, order_lines, payments from anon, authenticated;
 grant select on products, receipts, customers, orders, order_lines, payments to authenticated;
-grant insert (name, sku, image, price, stock) on products to authenticated;
-grant update (name, sku, image, price) on products to authenticated; -- không cho sửa tay tồn kho
+grant insert (name, sku, unit, image, price, stock) on products to authenticated;
+grant update (name, sku, unit, image, price) on products to authenticated; -- không cho sửa tay tồn kho
 grant insert (name, phone), update (name, phone) on customers to authenticated;
 
 create policy member_read on products for select to authenticated using (is_member());
